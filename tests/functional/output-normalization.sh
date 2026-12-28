@@ -7,6 +7,9 @@ testNormalization () {
     clearStore
     outPath=$(nix-build ./simple.nix --no-out-link)
     test "$(stat -c %Y "$outPath")" -eq 1
+
+    outPath=$(nix-build ./fixed.nix -A sameAsAdd --no-out-link)
+    assertNormalized "$outPath"
 }
 
 testNormalization

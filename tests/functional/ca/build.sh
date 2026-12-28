@@ -55,7 +55,7 @@ testNixCommand () {
 testNormalization () {
     clearStore
     outPath=$(buildAttr rootCA 1)
-    test "$(stat -c %Y "$outPath")" -eq 1
+    assertNormalized "$outPath"
 }
 
 clearStore

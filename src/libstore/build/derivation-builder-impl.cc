@@ -114,6 +114,8 @@ SingleDrvOutputs DerivationBuilderImpl::registerOutputs(LocalStore & localStore)
        outputs to allow hard links between outputs. */
     InodesSeen inodesSeen;
 
+    auto canonicalisingRestoreHooks = makeCanonicalisingRestoreHooks(NIX_WHEN_SUPPORT_ACLS2(localSettings.ignoredAcls));
+
     /* The paths that can be referenced are the input closures, the
        output paths, and any paths that have been built via recursive
        Nix calls. */
@@ -334,22 +336,15 @@ SingleDrvOutputs DerivationBuilderImpl::registerOutputs(LocalStore & localStore)
                 auto [rewriteTempDir, rewriteTempDirFd] = localStore.createTempDirInStore();
                 AutoDelete delRewriteTempDir(rewriteTempDir);
                 auto tmpName = OsFilename::fromPathAsserting("x");
-                RestoreSink restoreSink{rewriteTempDirFd.get(), tmpName};
+                RestoreSink restoreSink{
+                    rewriteTempDirFd.get(),
+                    tmpName,
+                    /*startFsync=*/false,
+                    canonicalisingRestoreHooks.get(),
+                };
                 parseDump(restoreSink, *source);
                 deletePath(actualPath);
                 movePath(rewriteTempDir / tmpName.path(), actualPath);
-
-                /* FIXME: set proper permissions in restorePath() so
-                   we don't have to do another traversal. */
-                canonicalisePathMetaData(
-                    actualPath,
-                    {
-#ifndef _WIN32
-                        // builder UIDs are already dealt with
-                        .uidRange = std::nullopt,
-#endif
-                        NIX_WHEN_SUPPORT_ACLS(localSettings.ignoredAcls)},
-                    inodesSeen);
             }
         };
 
@@ -452,7 +447,8 @@ SingleDrvOutputs DerivationBuilderImpl::registerOutputs(LocalStore & localStore)
             /* Copy files to break stale file descriptors. copyRecursive below will use
                reflinking to optimise the copying overhead. */
             auto pathAccessor = makeFSSourceAccessor(actualPath);
-            auto restoreSink = RestoreSink::forPath(tmpOutput, store->getLocalSettings().fsyncStorePaths);
+            auto restoreSink = RestoreSink::forPath(
+                tmpOutput, store->getLocalSettings().fsyncStorePaths, canonicalisingRestoreHooks.get());
             copyRecursive(*pathAccessor, CanonPath::root, restoreSink);
             /* This makes it slightly harder to make sense of the control flow. The rule
                of thumb is that actualPath points to the current location of the stuff
@@ -514,18 +510,6 @@ SingleDrvOutputs DerivationBuilderImpl::registerOutputs(LocalStore & localStore)
 
             },
             output->raw);
-
-        /* FIXME: set proper permissions in restorePath() so
-            we don't have to do another traversal. */
-        canonicalisePathMetaData(
-            actualPath,
-            {
-#ifndef _WIN32
-                // builder UIDs are already dealt with
-                .uidRange = std::nullopt,
-#endif
-                NIX_WHEN_SUPPORT_ACLS(localSettings.ignoredAcls)},
-            inodesSeen);
 
         /* Calculate where we'll move the output files. In the checking case we
            will leave leave them where they are, for now, rather than move to

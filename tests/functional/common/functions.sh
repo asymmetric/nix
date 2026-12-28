@@ -407,4 +407,14 @@ createGitRepo() {
     initGitRepo "$repo" $extraArgs
 }
 
+assertNormalized() {
+    local file
+    while IFS= read -r file; do
+        [[ $(stat -c %Y "$file") == 1 ]] || fail "'$file' has a non-canonical mtime"
+        if [[ ! -L $file ]]; then
+            [[ $(stat -c %a "$file") =~ ^(444|555)$ ]] || fail "'$file' has non-canonical permissions"
+        fi
+    done < <(find "$1")
+}
+
 fi # COMMON_FUNCTIONS_SH_SOURCED
